@@ -18,13 +18,20 @@ pwsh -NoProfile -File .\script\local-build.ps1 -Native
 
 The build script reads rust-toolchain.toml. With an isolated Rustup installation,
 pass -CargoHome and -RustupHome pointing to its cargo and rustup directories.
+For the isolated layout used on the original build machine, run
+
+```powershell
+$tools = Join-Path $env:LOCALAPPDATA 'ZedBuild'
+.\script\local-build.ps1 -Native -CargoHome "$tools\cargo" -RustupHome "$tools\rustup"
+```
+
 The native option enables CPU-specific Rust code generation. Rebuild on every PC.
 Omit -Native for the usual target CPU. Release optimization applies in both modes.
 Keep the executable with its adjacent DLLs. To test without touching the installed
 editor or its settings use a separate data directory.
 
 ```powershell
-& .\target\x86_64-pc-windows-msvc\release\zed.exe --user-data-dir "$env:LOCALAPPDATA\ZedLocalTest" -n
+& .\target\x86_64-pc-windows-msvc\release\zed.exe --user-data-dir "$env:LOCALAPPDATA\ZedLocalTest"
 ```
 
 Set `"diagnostic_underline_thickness": 1.6` in settings.json to tune the
