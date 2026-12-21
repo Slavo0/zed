@@ -7,6 +7,8 @@ mod migrate;
 pub(crate) mod move_to_applications;
 mod open_listener;
 mod open_url_modal;
+#[cfg(target_os = "windows")]
+mod platformio;
 mod quick_action_bar;
 pub mod remote_debug;
 pub mod telemetry_log;
@@ -628,10 +630,14 @@ pub fn initialize_workspace(app_state: Arc<AppState>, cx: &mut App) {
         let git_blame_status = cx.new(|_| git_ui::GitBlameStatus::default());
         let merge_conflict_indicator =
             cx.new(|cx| git_ui::MergeConflictIndicator::new(workspace, cx));
+        #[cfg(target_os = "windows")]
+        let platformio = cx.new(|cx| platformio::PlatformIo::new(workspace.project(), cx));
         workspace.status_bar().update(cx, |status_bar, cx| {
             status_bar.add_left_item(search_button, window, cx);
             status_bar.add_left_item(lsp_button, window, cx);
             status_bar.add_left_item(diagnostic_summary, window, cx);
+            #[cfg(target_os = "windows")]
+            status_bar.add_left_item(platformio, window, cx);
             status_bar.add_left_item(active_file_name, window, cx);
             status_bar.add_left_item(git_blame_status, window, cx);
             status_bar.add_left_item(merge_conflict_indicator, window, cx);
