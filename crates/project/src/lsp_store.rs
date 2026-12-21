@@ -513,6 +513,13 @@ impl LocalLspStore {
         let worktree_abs_path = worktree.abs_path();
         let toolchain = key.toolchain.clone();
         let override_options = settings.initialization_options.clone();
+        #[cfg(target_os = "windows")]
+        let use_platformio_clangd = worktree.is_local()
+            && adapter.name == clangd_ext::CLANGD_SERVER_NAME
+            && settings
+                .binary
+                .as_ref()
+                .is_none_or(|binary| binary.path.is_none());
 
         let stderr_capture = Arc::new(Mutex::new(Some(String::new())));
 
@@ -598,6 +605,17 @@ impl LocalLspStore {
                 {
                     return Ok(server);
                 }
+
+                #[cfg(target_os = "windows")]
+                let binary = if use_platformio_clangd {
+                    let worktree_abs_path = worktree_abs_path.clone();
+                    cx.background_spawn(async move {
+                        Self::wrap_platformio_clangd(&worktree_abs_path, binary)
+                    })
+                    .await
+                } else {
+                    binary
+                };
 
                 let code_action_kinds = adapter.code_action_kinds();
                 lsp::LanguageServer::new(
@@ -771,6 +789,38 @@ impl LocalLspStore {
                 project_roots: Default::default(),
             });
         server_id
+    }
+
+    #[cfg(target_os = "windows")]
+    fn wrap_platformio_clangd(root: &Path, mut binary: LanguageServerBinary) -> LanguageServerBinary {
+        const CLANGD_ENV: &str = "ZED_PLATFORMIO_CLANGD";
+        // The worktree scan can still be in progress when the first server starts.
+        if !root.join("platformio.ini").is_file() || !binary.path.is_absolute() {
+            return binary;
+        }
+        let Some(clangd) = binary.path.to_str() else {
+            return binary;
+        };
+        let Some(profile) = paths::config_dir().parent() else {
+            return binary;
+        };
+        let installation = profile.join("ZedPlatformIO");
+        let bridge = installation.join("Bridge.exe");
+        if !bridge.is_file() || bridge == binary.path {
+            return binary;
+        }
+        let tasks = std::fs::read(installation.join("tasks.json"))
+            .ok()
+            .and_then(|contents| serde_json::from_slice::<Vec<Value>>(&contents).ok());
+        if tasks.is_none_or(|tasks| tasks.is_empty()) {
+            return binary;
+        }
+
+        let env = binary.env.get_or_insert_with(Default::default);
+        env.retain(|name, _| !name.eq_ignore_ascii_case(CLANGD_ENV));
+        env.insert(CLANGD_ENV.into(), clangd.into());
+        binary.path = bridge;
+        binary
     }
 
     fn get_language_server_binary(

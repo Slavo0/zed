@@ -45,15 +45,20 @@ diagnostic wave width in logical pixels (0.5 to 4.0).
 ## PlatformIO controls
 
 On Windows, open a single local folder containing platformio.ini at its root.
-The status bar shows PIO, the active environment, a check mark for Build
-and a right arrow for Upload. Click the environment to switch targets.
-The editor watches platformio.ini and .pio/zed-env in the background,
-including ignored files. A saved choice takes precedence over the first
-default_envs entry and then the first declared environment. The button
-reads Environment when a target cannot be resolved locally. Dynamic
-settings and extra configuration files require PlatformIO. These controls
-dispatch the corresponding named Zed tasks. Install the separate Windows
-ZedPlatformIO profile or restore it from your private transfer archive.
+Install the companion ZedPlatformIO profile for this fork. Its private
+tasks.json and debug.json live beside Bridge.exe in %APPDATA%/ZedPlatformIO.
+Zed registers them in memory for the worktree and removes them when the
+marker disappears. The PlatformIO keyboard context follows the registered
+worktree. No .zed files are generated. Regular C projects keep Zed's
+standard clangd. A user-specified clangd executable takes precedence.
+
+The status bar offers Project Tasks, Home, Build, Upload, Clean, Test,
+Monitor and New Terminal. Click the environment or port to change it.
+Zed watches .pio/zed-env and .pio/zed-port even when ignored. A saved
+environment takes precedence over the first default_envs entry and then
+the first declared environment. Dynamic configuration requires Core.
+Open a single project root for toolbar actions. Restart Zed after profile
+installation or removal, and restart clangd if adding a marker in place.
 Building the editor alone does not install PlatformIO, a toolchain or tasks.
 The picker is also available with Ctrl+Alt+E in source files. Use F4 to
 select PlatformIO: Debug, F9 for a breakpoint and F5 to rerun or continue.

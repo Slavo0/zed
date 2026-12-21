@@ -321,6 +321,15 @@ impl Inventory {
         })
     }
 
+    #[cfg(target_os = "windows")]
+    pub fn platformio_worktree(&self) -> Option<WorktreeId> {
+        // Disk-backed task sources use .zed or .vscode. The in-memory profile
+        // lives at the root so it cannot replace either source.
+        self.templates_from_settings.worktree.iter().find_map(|(id, sources)| {
+            sources.contains_key(RelPath::empty()).then_some(*id)
+        })
+    }
+
     pub fn scenario_scheduled(
         &mut self,
         scenario: DebugScenario,
@@ -927,8 +936,12 @@ impl Inventory {
             }
             TaskSettingsLocation::Worktree(location) => {
                 previously_existing_scenarios = parsed_scenarios
-                    .worktree_scenarios(location.worktree_id)
-                    .map(|(_, scenario)| scenario.label)
+                    .worktree
+                    .get(&location.worktree_id)
+                    .and_then(|sources| sources.get(location.path))
+                    .into_iter()
+                    .flatten()
+                    .map(|scenario| scenario.label.clone())
                     .collect::<HashSet<_>>();
 
                 if new_templates.is_empty() {

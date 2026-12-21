@@ -8473,6 +8473,13 @@ impl Workspace {
     pub fn key_context(&self, cx: &App) -> KeyContext {
         let mut context = KeyContext::new_with_defaults(cx.platform_info().os);
         context.add("Workspace");
+        #[cfg(target_os = "windows")]
+        if let Some(id) = self.project().read(cx).task_store().read(cx).task_inventory()
+            .and_then(|inventory| inventory.read(cx).platformio_worktree())
+            && self.active_project_path(cx).is_none_or(|path| path.worktree_id == id)
+        {
+            context.add("PlatformIO");
+        }
         context.set("keyboard_layout", cx.keyboard_layout().name().to_string());
         if let Some(status) = self
             .debugger_provider

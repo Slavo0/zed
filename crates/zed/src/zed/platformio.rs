@@ -1,7 +1,8 @@
 use fs::{Fs, PathEventKind};
 use futures::StreamExt as _;
 use gpui::{App, Context, Empty, Entity, Render, SharedString, Subscription, Task, Window};
-use project::{Event, Project};
+use project::{Event, Project, WorktreeId, task_inventory::Inventory, task_store::TaskSettingsLocation};
+use settings::SettingsLocation;
 use std::{
     ffi::OsStr,
     io::{self, Read as _},
@@ -9,13 +10,15 @@ use std::{
     sync::Arc,
     time::Duration,
 };
-use ui::{Button, Clickable, Tooltip, prelude::*};
+use ui::{Button, ButtonLike, Clickable, Tooltip, prelude::*};
 use util::{ResultExt as _, paths::SanitizedPath, rel_path::RelPath};
 use workspace::{HideStatusItem, ItemHandle, StatusItemView};
 
 pub(crate) struct PlatformIo {
     environment: Option<SharedString>,
-    root: Option<Arc<Path>>,
+    port: Option<SharedString>,
+    root: Option<(WorktreeId, Arc<Path>)>,
+    ready: bool,
     watch_task: Option<Task<()>>,
     _subscription: Subscription,
 }
@@ -25,6 +28,8 @@ impl PlatformIo {
         let mut this = Self {
             environment: None,
             root: None,
+            port: None,
+            ready: false,
             watch_task: None,
             _subscription: cx.subscribe(project, |this, project, event: &Event, cx| {
                 if matches!(
@@ -48,37 +53,92 @@ impl PlatformIo {
             return;
         }
 
-        if self.environment.take().is_some() {
-            log::debug!("PlatformIO active environment: None");
-        }
-        self.root = root.clone();
+        let inventory = project.task_store().read(cx).task_inventory().cloned();
         let fs = project.fs().clone();
-        self.watch_task = root.map(|root| {
-            let (sender, receiver) = smol::channel::bounded(1);
-            let watcher = cx.background_spawn(watch_environment(fs, root, sender));
-            cx.spawn(async move |this, cx| {
-                let _watcher = watcher;
-                while let Ok(environment) = receiver.recv().await {
-                    if this
-                        .update(cx, |this, cx| {
-                            if this.environment != environment {
-                                log::debug!("PlatformIO active environment: {environment:?}");
-                                this.environment = environment;
-                                cx.notify();
-                            }
-                        })
-                        .is_err()
-                    {
-                        break;
-                    }
-                }
-            })
-        });
+        self.watch_task = None;
+        if self.ready && let (Some((id, _)), Some(inventory)) = (&self.root, &inventory) {
+            set_profile(inventory, *id, None, cx);
+        }
+        self.ready = false;
+        self.environment = None;
+        self.port = None;
+        self.root = root.clone();
         cx.notify();
+        let (Some((id, root)), Some(inventory), Some(parent)) =
+            (root, inventory, paths::config_dir().parent())
+        else {
+            return;
+        };
+        let profile = parent.join("ZedPlatformIO");
+        let load = cx.background_spawn({
+            let fs = fs.clone();
+            async move {
+                let tasks = read_small_file(fs.as_ref(), &profile.join("tasks.json"), 256 * 1024).await?;
+                let debug = read_small_file(fs.as_ref(), &profile.join("debug.json"), 64 * 1024).await?;
+                anyhow::Ok((tasks, debug))
+            }
+        });
+        self.watch_task = Some(cx.spawn(async move |this, cx| {
+            let Some((tasks, debug)) = load.await.log_err() else {
+                return;
+            };
+            if tasks.trim().is_empty() {
+                return;
+            }
+            let ready = this.update(cx, |this, cx| {
+                this.ready = set_profile(&inventory, id, Some((&tasks, &debug)), cx);
+                cx.notify();
+                this.ready
+            });
+            if !matches!(ready, Ok(true)) {
+                return;
+            }
+            let (sender, receiver) = smol::channel::bounded(1);
+            let _watcher = cx.background_spawn(watch_environment(fs, root, sender));
+            while let Ok((environment, port)) = receiver.recv().await {
+                if this.update(cx, |this, cx| {
+                    if this.environment != environment || this.port != port {
+                        log::debug!("PlatformIO active environment: {environment:?}, port: {port:?}");
+                        this.environment = environment;
+                        this.port = port;
+                        cx.notify();
+                    }
+                }).is_err() {
+                    break;
+                }
+            }
+        }));
     }
 }
 
-fn platformio_root(project: &Project, cx: &App) -> Option<Arc<Path>> {
+fn set_profile(
+    inventory: &Entity<Inventory>,
+    id: WorktreeId,
+    profile: Option<(&str, &str)>,
+    cx: &mut App,
+) -> bool {
+    inventory.update(cx, |inventory, cx| {
+        let location = || TaskSettingsLocation::Worktree(SettingsLocation {
+            worktree_id: id,
+            path: RelPath::empty(),
+        });
+        let (tasks, debug) = profile.unzip();
+        let valid = inventory.update_file_based_tasks(location(), tasks).log_err().is_some()
+            && inventory.platformio_worktree() == Some(id);
+        if !valid && tasks.is_some() {
+            inventory.update_file_based_tasks(location(), None).log_err();
+        }
+        inventory.update_file_based_scenarios(
+            location(),
+            debug.filter(|json| valid && !json.trim().is_empty()),
+        ).log_err();
+        log::debug!("PlatformIO project controls enabled: {valid}");
+        cx.notify();
+        valid
+    })
+}
+
+fn platformio_root(project: &Project, cx: &App) -> Option<(WorktreeId, Arc<Path>)> {
     if !project.is_local() {
         return None;
     }
@@ -93,19 +153,23 @@ fn platformio_root(project: &Project, cx: &App) -> Option<Arc<Path>> {
     {
         return None;
     }
-    Some(root.abs_path())
+    Some((root.id(), root.abs_path()))
 }
+
+type Target = (Option<SharedString>, Option<SharedString>);
 
 async fn watch_environment(
     fs: Arc<dyn Fs>,
     root: Arc<Path>,
-    sender: smol::channel::Sender<Option<SharedString>>,
+    sender: smol::channel::Sender<Target>,
 ) {
     let config_file = root.join("platformio.ini");
     let selection_dir = root.join(".pio");
     let selection_file = selection_dir.join("zed-env");
-    let watched_paths = [&config_file, &selection_dir, &selection_file].map(|path| folded_path(path));
-    let watched_names = ["platformio.ini", ".pio", "zed-env"].map(OsStr::new);
+    let port_file = selection_dir.join("zed-port");
+    let watched_paths = [&config_file, &selection_dir, &selection_file, &port_file]
+        .map(|path| folded_path(path));
+    let watched_names = ["platformio.ini", ".pio", "zed-env", "zed-port"].map(OsStr::new);
 
     // On Windows a root watch includes the whole subtree, even when .pio is
     // ignored or gets created after the status bar starts watching.
@@ -115,7 +179,14 @@ async fn watch_environment(
             .await
             .log_err()
             .flatten();
-        if sender.send(environment).await.is_err() {
+        let port = read_small_file(fs.as_ref(), &port_file, 64).await.log_err()
+            .and_then(|value| {
+                let port = value.trim();
+                let digits = port.strip_prefix("COM")?;
+                (!digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit()))
+                    .then(|| SharedString::from(port))
+            });
+        if sender.send((environment, port)).await.is_err() {
             return;
         }
         loop {
@@ -234,42 +305,54 @@ fn active_environment<'a>(config: &'a str, selection: &'a str) -> Option<&'a str
 
 impl Render for PlatformIo {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        if self.root.is_none() {
+        if !self.ready {
             return Empty.into_any_element();
         }
-
-        let environment = self.environment.clone().unwrap_or_else(|| "Environment".into());
-
-        h_flex()
-            .child(
-                Button::new("platformio-project-tasks", "PIO")
+        let environment = self.environment.as_ref()
+            .map(|name| SharedString::from(format!("env:{name}")))
+            .unwrap_or_else(|| "Environment".into());
+        let port = self.port.clone().unwrap_or_else(|| "Auto".into());
+        let mut controls = h_flex().child(
+            Button::new("platformio-project-tasks", "PIO")
+                .size(ButtonSize::Compact)
+                .label_size(LabelSize::Small)
+                .tooltip(Tooltip::text("PlatformIO: Project Tasks"))
+                .on_click(spawn_platformio_task("PlatformIO: Project Tasks")),
+        );
+        for (task, icon) in [
+            ("PlatformIO: Home", "icons/pio_home.svg"),
+            ("PlatformIO: Build", "icons/check.svg"),
+            ("PlatformIO: Upload", "icons/arrow_right.svg"),
+            ("PlatformIO: Clean", "icons/trash.svg"),
+            ("PlatformIO: Test (embedded tests may flash hardware)", "icons/pio_test.svg"),
+            ("PlatformIO: Monitor", "icons/pio_plug.svg"),
+            ("PlatformIO: New Terminal", "icons/terminal.svg"),
+        ] {
+            controls = controls.child(
+                ButtonLike::new(task)
                     .size(ButtonSize::Compact)
-                    .label_size(LabelSize::Small)
-                    .tooltip(Tooltip::text("PlatformIO: Project Tasks"))
-                    .on_click(spawn_platformio_task("PlatformIO: Project Tasks")),
-            )
+                    .aria_label(task)
+                    .tooltip(Tooltip::text(task))
+                    .child(Icon::from_path(icon).size(IconSize::Small))
+                    .on_click(spawn_platformio_task(task)),
+            );
+        }
+        controls
             .child(
                 Button::new("platformio-environment", environment)
                     .size(ButtonSize::Compact)
                     .label_size(LabelSize::Small)
+                    .start_icon(Icon::new(IconName::Folder).size(IconSize::Small))
                     .tooltip(Tooltip::text("PlatformIO: Select environment"))
                     .on_click(spawn_platformio_task("PlatformIO: Select environment")),
             )
             .child(
-                IconButton::new("platformio-build", IconName::Check)
+                Button::new("platformio-port", port)
                     .size(ButtonSize::Compact)
-                    .icon_size(IconSize::Small)
-                    .aria_label("PlatformIO: Build")
-                    .tooltip(Tooltip::text("PlatformIO: Build"))
-                    .on_click(spawn_platformio_task("PlatformIO: Build")),
-            )
-            .child(
-                IconButton::new("platformio-upload", IconName::ArrowRight)
-                    .size(ButtonSize::Compact)
-                    .icon_size(IconSize::Small)
-                    .aria_label("PlatformIO: Upload")
-                    .tooltip(Tooltip::text("PlatformIO: Upload"))
-                    .on_click(spawn_platformio_task("PlatformIO: Upload")),
+                    .label_size(LabelSize::Small)
+                    .start_icon(Icon::from_path("icons/pio_plug.svg").size(IconSize::Small))
+                    .tooltip(Tooltip::text("PlatformIO: Select port"))
+                    .on_click(spawn_platformio_task("PlatformIO: Select port")),
             )
             .into_any_element()
     }
