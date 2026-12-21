@@ -42,6 +42,30 @@ database and is unsuitable for normal persistent sessions.
 Set `"diagnostic_underline_thickness": 1.6` in settings.json to tune the
 diagnostic wave width in logical pixels (0.5 to 4.0).
 
+## PlatformIO controls
+
+On Windows, open a single local folder containing platformio.ini at its root.
+The status bar offers PIO, Environment, Build and Upload. These controls
+dispatch the corresponding named Zed tasks. Install the separate Windows
+ZedPlatformIO profile or restore it from your private transfer archive.
+Building the editor alone does not install PlatformIO, a toolchain or tasks.
+The picker is also available with Ctrl+Alt+E in source files. Use F4 to
+select PlatformIO: Debug, F9 for a breakpoint and F5 to rerun or continue.
+Only run tasks in trusted projects. Check the environment before uploading.
+
+## Rebuilds and size
+
+Cargo caches compiled dependencies in target. Keep the toolchain, profile,
+target and CPU flags stable to reuse them. Both CLI and Zed embed the Git
+revision and watch the HEAD reflog. Even documentation commits can cause a
+new link. The release profile uses ThinLTO. For development, the upstream
+release-fast profile disables LTO and has its own cache.
+
+The local script uses plain release settings. Upstream Windows packaging
+adds --config .cargo/bundle-config.toml to optimize many workspace crates
+for size and keeps speed optimization for selected components. PDB files
+are separate from the installed executable.
+
 ## Manual updates only
 
 Run `pwsh -NoProfile -File .\script\local-check.ps1` to compare the local manifest
