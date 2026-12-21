@@ -896,6 +896,17 @@ See [Copilot Enterprise](../ai/use-an-existing-subscription.md#copilot-enterpris
 }
 ```
 
+## Diagnostic Underline Thickness
+
+Set `diagnostic_underline_thickness` in your `settings.json` to change the thickness of diagnostic underlines in the editor.
+The default is 1.6 logical pixels. Zed clamps the value between 0.5 and 4.0.
+
+```json [settings]
+{
+  "diagnostic_underline_thickness": 2.0
+}
+```
+
 ## Diff View Style
 
 - Description: How to display diffs in the editor.

@@ -225,6 +225,13 @@ pub struct EditorSettingsContent {
     /// Default: all
     pub diagnostics_max_severity: Option<DiagnosticSeverityContent>,
 
+    /// Thickness of diagnostic underlines in logical pixels.
+    /// Values are clamped to the range 0.5 to 4.0.
+    ///
+    /// Default: 1.6
+    #[schemars(range(min = 0.5, max = 4.0))]
+    pub diagnostic_underline_thickness: Option<f32>,
+
     /// Whether to show code action button at start of buffer line.
     ///
     /// Default: true

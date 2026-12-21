@@ -133,7 +133,8 @@ use std::{
 };
 
 use crate::{
-    EditorStyle, RowExt, hover_links::InlayHighlight, inlays::Inlay, movement::TextLayoutDetails,
+    EditorStyle, RowExt, editor_settings::EditorSettings, hover_links::InlayHighlight,
+    inlays::Inlay, movement::TextLayoutDetails,
 };
 use block_map::{BlockPointCursor, BlockRow, BlockSnapshot};
 use fold_map::{FoldPointCursor, FoldSnapshot};
@@ -648,6 +649,9 @@ impl DisplayMap {
             companion_display_snapshot,
             block_snapshot,
             diagnostics_max_severity: self.diagnostics_max_severity,
+            diagnostic_underline_thickness: px(
+                EditorSettings::get_global(cx).diagnostic_underline_thickness,
+            ),
             crease_snapshot: self.crease_map.snapshot(),
             text_highlights: self.text_highlights.clone(),
             inlay_highlights: self.inlay_highlights.clone(),
@@ -672,6 +676,9 @@ impl DisplayMap {
             companion_display_snapshot: None,
             block_snapshot,
             diagnostics_max_severity: self.diagnostics_max_severity,
+            diagnostic_underline_thickness: px(
+                EditorSettings::get_global(cx).diagnostic_underline_thickness,
+            ),
             crease_snapshot: self.crease_map.snapshot(),
             text_highlights: self.text_highlights.clone(),
             inlay_highlights: self.inlay_highlights.clone(),
@@ -1501,6 +1508,7 @@ pub struct DisplaySnapshot {
     clip_at_line_ends: bool,
     masked: bool,
     diagnostics_max_severity: DiagnosticSeverity,
+    diagnostic_underline_thickness: Pixels,
     pub(crate) fold_placeholder: FoldPlaceholder,
     /// When true, LSP folding ranges are used via the crease map and the
     /// indent-based fallback in `crease_for_buffer_row` is skipped.
@@ -1595,7 +1603,7 @@ impl DisplaySnapshot {
             && !(is_unnecessary && severity > lsp::DiagnosticSeverity::WARNING))
             .then(|| UnderlineStyle {
                 color: Some(diagnostic_style(severity, &editor_style.status)),
-                thickness: 1.0.into(),
+                thickness: self.diagnostic_underline_thickness,
                 wavy: true,
             })
     }

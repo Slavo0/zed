@@ -60,6 +60,7 @@ pub struct EditorSettings {
     pub jupyter: Jupyter,
     pub snippet_sort_order: SnippetSortOrder,
     pub diagnostics_max_severity: Option<DiagnosticSeverity>,
+    pub diagnostic_underline_thickness: f32,
     pub inline_code_actions: bool,
     pub drag_and_drop_selection: DragAndDropSelection,
     pub code_lens: CodeLens,
@@ -337,6 +338,10 @@ impl Settings for EditorSettings {
             },
             snippet_sort_order: editor.snippet_sort_order.unwrap(),
             diagnostics_max_severity: editor.diagnostics_max_severity.map(Into::into),
+            diagnostic_underline_thickness: editor
+                .diagnostic_underline_thickness
+                .unwrap()
+                .clamp(0.5, 4.0),
             inline_code_actions: editor.inline_code_actions.unwrap(),
             drag_and_drop_selection: DragAndDropSelection {
                 enabled: drag_and_drop_selection.enabled.unwrap(),
