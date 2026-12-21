@@ -27,12 +27,17 @@ $tools = Join-Path $env:LOCALAPPDATA 'ZedBuild'
 
 The native option enables CPU-specific Rust code generation. Rebuild on every PC.
 Omit -Native for the usual target CPU. Release optimization applies in both modes.
-Keep the executable with its adjacent DLLs. To test without touching the installed
+Keep the executable with conpty.dll and the OpenConsole subdirectories. Close all stable Zed windows before normal launch. Windows uses a shared instance mutex even with a separate data directory. To test without touching the installed
 editor or its settings use a separate data directory.
 
 ```powershell
 & .\target\x86_64-pc-windows-msvc\release\zed.exe --user-data-dir "$env:LOCALAPPDATA\ZedLocalTest"
 ```
+
+For a temporary smoke test alongside a running stable editor, set
+`$env:ZED_STATELESS = '1'` in a fresh PowerShell process before the command
+above. Close that shell after testing. Stateless mode uses an in-memory
+database and is unsuitable for normal persistent sessions.
 
 Set `"diagnostic_underline_thickness": 1.6` in settings.json to tune the
 diagnostic wave width in logical pixels (0.5 to 4.0).
