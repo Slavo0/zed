@@ -45,7 +45,13 @@ diagnostic wave width in logical pixels (0.5 to 4.0).
 ## PlatformIO controls
 
 On Windows, open a single local folder containing platformio.ini at its root.
-The status bar offers PIO, Environment, Build and Upload. These controls
+The status bar shows PIO, the active environment, a check mark for Build
+and a right arrow for Upload. Click the environment to switch targets.
+The editor watches platformio.ini and .pio/zed-env in the background,
+including ignored files. A saved choice takes precedence over the first
+default_envs entry and then the first declared environment. The button
+reads Environment when a target cannot be resolved locally. Dynamic
+settings and extra configuration files require PlatformIO. These controls
 dispatch the corresponding named Zed tasks. Install the separate Windows
 ZedPlatformIO profile or restore it from your private transfer archive.
 Building the editor alone does not install PlatformIO, a toolchain or tasks.
